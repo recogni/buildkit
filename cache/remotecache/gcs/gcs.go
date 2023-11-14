@@ -99,6 +99,32 @@ func (gcsClient *gcsClient) writeBlob(ctx context.Context, key string, value []b
 	return nil
 }
 
+func (gcsClient *gcsClient) writeFromReader(ctx context.Context, key string, reader io.Reader) error {
+	bucket := gcsClient.storageClient.Bucket(gcsClient.bucket)
+	object := bucket.Object(key)
+	wc := object.If(storage.Conditions{DoesNotExist: true}).NewWriter(ctx)
+
+	_, err := io.Copy(wc, reader)
+	if err != nil {
+		if isPreconditionError(err) {
+			return nil
+		}
+
+		return err
+	}
+
+	err = wc.Close()
+	if err != nil {
+		if isPreconditionError(err) {
+			return nil
+		}
+
+		return err
+	}
+
+	return nil
+}
+
 func (gcsClient *gcsClient) checkBlobExists(ctx context.Context, key string) (*bool, error) {
 	bucket := gcsClient.storageClient.Bucket(gcsClient.bucket)
 	obj := bucket.Object(key)

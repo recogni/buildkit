@@ -77,6 +77,9 @@ func (exporter *exporter) Finalize(ctx context.Context) (map[string]string, erro
 			return nil, errors.Wrapf(err, "failed to parse uncompressed annotation")
 		}
 
+		cacheLayer := cacheLayer
+		i := i
+
 		eg.Go(func() error {
 			// Limit concurrency
 			semaphore <- struct{}{}
@@ -132,18 +135,18 @@ func (exporter *exporter) pushLayer(
 	}
 
 	if !*exists {
-		blobData, err := content.ReadBlob(ctx, digestPair.Provider, digestPair.Descriptor)
+		blobReaderAt, err := digestPair.Provider.ReaderAt(ctx, digestPair.Descriptor)
 		if err != nil {
 			return nil, errors.Wrap(err, "error while retrieving layer data")
 		}
 
-		humanSize := units.HumanSize(float64(len(blobData)))
+		humanSize := units.HumanSize(float64(blobReaderAt.Size()))
 		progressMessage := fmt.Sprintf("writing layer %s (%s)", cacheLayer.Blob, humanSize)
 		layerDone := progress.OneOff(ctx, progressMessage)
 
 		// Note that this might still skip write when writes for the same digests
 		// are concurrent
-		if err := gcsClient.writeBlob(ctx, key, blobData); err != nil {
+		if err := gcsClient.writeFromReader(ctx, key, content.NewReader(blobReaderAt)); err != nil {
 			return nil, layerDone(errors.Wrap(err, "error writing layer blob"))
 		}
 
